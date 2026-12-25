@@ -1,1 +1,88 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jio GPS Tracker</title>
+  <style>
+    body { font-family: sans-serif; background: #111; color: #fff; text-align: center; padding: 8px; }
+    button { width: 95%; padding: 14px; margin: 8px 0; font-size: 16px; font-weight: bold; border: none; border-radius: 6px; }
+    #startBtn { background: #fc4c02; color: white; }
+    #stopBtn { background: #28a745; color: white; }
+    #status { font-size: 13px; color: #0f0; margin: 8px 0; }
+  </style>
+</head>
+<body>
+  <h3>Jio GPS Tracker</h3>
+  <div id="status">Step outside & press Start</div>
+  <div id="count">GPS Points: 0</div>
+  <button id="startBtn" onclick="startTracking()">1. START RUN</button>
+  <button id="stopBtn" onclick="stopAndSend()">2. STOP & SEND TO PHONE</button>
+
+  <script>
+    // MUST MATCH YOUR NTFY TOPIC EXACTLY:
+    const NTFY_TOPIC = "Mithilesh_11_2012";
+
+    let watchId = null;
+    let points = [];
+
+    function startTracking() {
+      points = [];
+      document.getElementById("status").innerText = "Searching satellites...";
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const { latitude, longitude, altitude, accuracy } = pos.coords;
+          if (accuracy <= 50) {
+            points.push({
+              lat: latitude,
+              lon: longitude,
+              ele: altitude || 0,
+              time: new Date().toISOString()
+            });
+            document.getElementById("status").innerText = "GPS Locked (" + Math.round(accuracy) + "m)";
+            document.getElementById("count").innerText = "GPS Points: " + points.length;
+          }
+        },
+        (err) => { document.getElementById("status").innerText = "GPS Error: " + err.message; },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+      );
+    }
+
+    async function stopAndSend() {
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+      if (points.length < 2) {
+        document.getElementById("status").innerText = "Not enough GPS points yet!";
+        return;
+      }
+
+      document.getElementById("status").innerText = "Sending GPX to Android phone...";
+
+      let gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="JioGPS" xmlns="http://topografix.com">
+  <trk><name>JioPhone Run</name><trkseg>\n`;
+      points.forEach(p => {
+        gpx += `    <trkpt lat="${p.lat}" lon="${p.lon}"><ele>${p.ele}</ele><time>${p.time}</time></trkpt>\n`;
+      });
+      gpx += `  </trkseg></trk>\n</gpx>`;
+
+      const filename = "run_" + new Date().toISOString().slice(0,10) + ".gpx";
+
+      try {
+        const res = await fetch("https://ntfy.sh" + NTFY_TOPIC, {
+          method: "PUT",
+          headers: { "Filename": filename },
+          body: gpx
+        });
+
+        if (res.ok) {
+          document.getElementById("status").innerText = "SENT! Check your Android phone!";
+        } else {
+          document.getElementById("status").innerText = "Error: " + res.status;
+        }
+      } catch (e) {
+        document.getElementById("status").innerText = "No Wi-Fi! Connect Wi-Fi & press Stop again.";
+      }
+    }
+  </script>
+</body>
+</html>
 
